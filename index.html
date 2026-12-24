@@ -2274,9 +2274,7 @@ O/T로 인정하며 일일 5천원 지급)
       <h2>조합원 건의사항</h2>
       <button class="btn sm" onclick="toggleForm('anon-form')">익명 쓰기</button>
     </div>
-    <div id="anon-admin-note" class="note-box" style="display:none;word-break:keep-all;font-size:16px;font-weight:700;line-height:1.58;padding:16px 18px;border-radius:18px;background:linear-gradient(135deg,#f5f3ff,#eef2ff);border:1.5px solid rgba(124,58,237,0.24);color:#3b0764;margin-bottom:14px;">일반 조합원 화면에는 <strong style="color:#6d28d9;font-size:17px;">익명</strong>으로만 표시되며, 작성자 실명은 <strong style="color:#6d28d9;font-size:17px;">담당 관리자</strong>만 확인할 수 있습니다.</div>
     <div id="anon-form" class="form-box">
-      <div class="field"><label>작성자 (관리자만 확인 가능)</label><input id="a-author" class="input" placeholder="예: 홍길동 (화면에는 익명 표시)"></div>
       <div class="field"><label>건의 제목</label><input id="a-title" class="input" placeholder="건의 제목을 입력하세요"></div>
       <div class="field"><label>내용</label><textarea id="a-body" class="textarea" placeholder="현장 개선이나 건의하고 싶은 내용을 편하게 적어 주세요"></textarea></div>
       <div class="form-actions">
@@ -2623,10 +2621,8 @@ function savePost(type) {
     pin = document.getElementById("n-pin").checked;
     document.getElementById("n-pin").checked = false;
   } else if (type === "anon") {
-    const aEl = document.getElementById("a-author");
-    realAuthor = (aEl ? aEl.value.trim() : "") || "미기재";
-    if (aEl) aEl.value = "";
     author = "익명";
+    realAuthor = "";
   } else if (type === "free") {
     author = document.getElementById("f-author").value.trim() || "익명";
   }
@@ -2646,22 +2642,15 @@ function doDelPost(type, id, isSeed) {
   delItem(prefixMap[type], id, isSeed); confirmId = null; toast("삭제했습니다."); renderBoard(type);
 }
 function renderBoard(type) {
-  if (type === "anon") {
-    const anonNote = document.getElementById("anon-admin-note");
-    if (anonNote) anonNote.style.display = isAdmin() ? "block" : "none";
-  }
   const prefixMap = { notice: "kn7_n_", anon: "kn7_a_", free: "kn7_f_" };
   const badgeMap = { notice: ["공지","red"], anon: ["익명","violet"], free: ["자유","blue"] };
   const list = loadPrefix(prefixMap[type], SEEDS[type]).sort((a,b) => (b.pin?1:0)-(a.pin?1:0) || (b.date||"").localeCompare(a.date||"") || b.id.localeCompare(a.id));
   const box = document.getElementById(type + "-list");
   if (!list.length) { box.innerHTML = `<div class="panel" style="text-align:center;color:var(--muted);">아직 글이 없어요.</div>`; if (type === "notice") renderHomeHero(); return; }
-  const anonSeeOn = canSeeAnonAuthor();
   box.innerHTML = list.map(p => {
     const isSeed = p.id.startsWith("seed-");
     const [bl, bc] = p.pin ? ["중요","red"] : badgeMap[type];
-    const displayAuthor = (type === "anon" && anonSeeOn && p.realAuthor)
-      ? `익명 (실명: ${esc(p.realAuthor)})`
-      : esc(p.author);
+    const displayAuthor = type === "anon" ? "익명" : esc(p.author);
     return `
       <div class="item">
         <div class="item-top">
@@ -3130,17 +3119,11 @@ const ADM_MAP = {
 };
 
 function isAdmin() { return !!safeSessionGet("kn7_admin"); }
-function canSeeAnonAuthor() {
-  const who = safeSessionGet("kn7_admin") || "";
-  return who === "정근영" || who === "이호준";
-}
 function handleTopAuthClick() {
   if (isAdmin()) openAdminModal();
   else lockGate();
 }
 function syncAdminBtn() {
-  const anonNote = document.getElementById("anon-admin-note");
-  if (anonNote) anonNote.style.display = isAdmin() ? "block" : "none";
   const btn = document.getElementById("top-admin-btn");
   if (!btn) return;
   if (isAdmin()) {
