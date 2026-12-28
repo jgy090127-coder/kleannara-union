@@ -2818,8 +2818,35 @@ function renderStatus() {
   document.getElementById("total-members").textContent = rosterTotal > 0 ? `${rosterTotal}명` : `${members.length}명`;
   document.getElementById("dept-count-label").textContent = deptNames.length > 0 ? `${deptNames.length}개 부서` : "전체 조합원";
 
+  const hasPrivateRoster = Array.isArray(window.PRIVATE_MEMBERS) && window.PRIVATE_MEMBERS.length > 0;
+  const isHashOnlyMode = !hasPrivateRoster && (window.MEMBER_ROSTER_COUNT || 0) > 0 && members.every(m => m.sample);
+  const deptBarsEl = document.getElementById("dept-bars");
+  const chipsEl = document.getElementById("m-chips");
+  const searchRowEl = document.querySelector("#view-status .search-row");
+  const listBox = document.getElementById("member-list");
+  if (isHashOnlyMode) {
+    if (deptBarsEl) deptBarsEl.style.display = "none";
+    if (chipsEl) chipsEl.style.display = "none";
+    if (searchRowEl) searchRowEl.style.display = "none";
+    if (listBox) {
+      listBox.innerHTML = `<div class="panel" style="text-align:center;padding:26px 20px;">
+        <div style="font-size:28px;margin-bottom:8px;">🔒</div>
+        <strong style="font-size:16px;display:block;margin-bottom:6px;">개인정보 보호 안내</strong>
+        <p style="margin:0;color:var(--muted);font-size:13.5px;line-height:1.6;">
+          등록된 조합원 <strong>${rosterTotal}명</strong>의 이름·전화번호는<br>
+          개인정보 보호를 위해 공개 웹에 표시되지 않습니다.<br>
+          입장 시 본인 이름·번호 인증은 정상 작동해요.
+        </p>
+      </div>`;
+    }
+    return;
+  }
+  if (deptBarsEl) deptBarsEl.style.display = "";
+  if (chipsEl) chipsEl.style.display = "";
+  if (searchRowEl) searchRowEl.style.display = "";
+
   const max = Math.max(1, ...deptNames.map(d => counts[d]));
-  document.getElementById("dept-bars").innerHTML = deptNames.length ? deptNames.map((d, idx) => {
+  deptBarsEl.innerHTML = deptNames.length ? deptNames.map((d, idx) => {
     const pct = Math.round((counts[d] / max) * 100);
     const c = BAR_COLORS[idx % BAR_COLORS.length];
     return `
@@ -2843,7 +2870,6 @@ function renderStatus() {
     (!q || ((m.name || "") + " " + (m.dept || "") + " " + (m.phone || "")).toLowerCase().includes(q))
   );
 
-  const listBox = document.getElementById("member-list");
   if (!filtered.length) {
     listBox.innerHTML = `<div class="panel" style="text-align:center;color:var(--muted);">조건에 맞는 조합원이 없어요.</div>`;
     return;
