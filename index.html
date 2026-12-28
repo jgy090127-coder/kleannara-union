@@ -2314,7 +2314,7 @@ O/T로 인정하며 일일 5천원 지급)
       </div>
       <div class="lbl" id="dept-count-label">0개 부서</div>
     </div>
-    <div class="note-box">보기 전용 링크로 공유하면 등록된 얼굴 사진·전화번호가 링크를 가진 사람 모두에게 보여요. 실제 등록 전 공유 범위를 확인해 주세요.</div>
+    <div class="note-box">관리자 3명만 조합원을 등록·삭제할 수 있으며, 등록된 이름·휴대폰 번호와 일치하는 조합원만 입장할 수 있어요. 보기 전용 링크 공유 시 등록된 사진·연락처가 보이니 공유 범위를 확인해 주세요.</div>
 
     <div id="member-form" class="form-box">
       <div class="field">
@@ -3192,11 +3192,20 @@ function submitEntryAuth(e) {
     errEl.textContent = "성명을 입력해 주세요.";
     return;
   }
-  /* Test mode: allow any valid name + phone number to enter until official roster is uploaded */
+  const normName = name;
+  const members = getMembers().filter(m => !m.sample);
+  const matchedMember = members.find(m =>
+    (m.name || "").trim().replace(/\s+/g, "") === normName &&
+    (m.phone || "").replace(/[^0-9]/g, "") === phone
+  );
+  if (!matchedMember) {
+    errEl.textContent = "등록된 조합원 연락처가 아닙니다. 관리자(정근영·박보미·이호준)에게 등록을 요청해 주세요.";
+    return;
+  }
   safeSessionDel("kn7_admin");
-  safeSessionSet("kn7_member", name);
+  safeSessionSet("kn7_member", matchedMember.name.trim());
   unlockGate();
-  toast(name + "님, 환영합니다!");
+  toast(matchedMember.name.trim() + "님, 환영합니다!");
   renderAll();
 }
 function openAdminModal() {
