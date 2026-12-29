@@ -1,4 +1,4 @@
-const CACHE_NAME = "kleannara-union-v5-20261228";
+const CACHE_NAME = "kleannara-union-v6-20261229";
 const PRECACHE = [
   "./",
   "./index.html",

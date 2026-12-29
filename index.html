@@ -2880,12 +2880,12 @@ function renderStatus() {
     counts[d] = (counts[d] || 0) + 1;
   });
   const deptNames = Object.keys(counts).sort();
+  const hasPrivateRoster = (Array.isArray(window.PRIVATE_MEMBERS) && window.PRIVATE_MEMBERS.length > 0) || !!getUnlockedRoster();
   const nonSampleCount = members.filter(m => !m.sample).length;
-  const rosterTotal = Math.max(window.MEMBER_ROSTER_COUNT || 0, nonSampleCount);
+  const rosterTotal = hasPrivateRoster ? nonSampleCount : Math.max(window.MEMBER_ROSTER_COUNT || 0, nonSampleCount);
   document.getElementById("total-members").textContent = rosterTotal > 0 ? `${rosterTotal}명` : `${members.length}명`;
   document.getElementById("dept-count-label").textContent = deptNames.length > 0 ? `${deptNames.length}개 부서` : "전체 조합원";
 
-  const hasPrivateRoster = (Array.isArray(window.PRIVATE_MEMBERS) && window.PRIVATE_MEMBERS.length > 0) || !!getUnlockedRoster();
   const isHashOnlyMode = !hasPrivateRoster && (window.MEMBER_ROSTER_COUNT || 0) > 0 && members.every(m => m.sample);
   const deptBarsEl = document.getElementById("dept-bars");
   const chipsEl = document.getElementById("m-chips");
@@ -2956,7 +2956,7 @@ function renderStatus() {
   }
 
   listBox.innerHTML = filtered.map((m, idx) => {
-    const isSeed = m.id.startsWith("seed-");
+    const isSeed = m.id.startsWith("seed-") || !!m.readonly;
     const c = BAR_COLORS[idx % BAR_COLORS.length];
     const telHref = (m.phone || "").replace(/[^0-9+]/g, "");
     const showDept = m.dept && m.dept !== "전체 조합원";
@@ -2982,7 +2982,7 @@ function renderStatus() {
             <a href="sms:${esc(telHref)}" aria-label="${esc(m.name)} 문자" title="문자" style="width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,#38bdf8,#0284c7);color:#fff;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(2,132,199,0.25);">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
             </a>
-            ${(isAdmin() && !m.readonly) ? (confirmId === m.id
+            ${isAdmin() ? (confirmId === m.id
               ? `<button class="btn danger sm" onclick="doDelMember('${m.id}',${isSeed})" style="min-height:36px;padding:0 10px;">확인</button>
                  <button class="btn outline sm" onclick="askDel(null)" style="min-height:36px;padding:0 8px;">취소</button>`
               : `<button type="button" onclick="askDel('${m.id}')" aria-label="${esc(m.name)} 삭제" title="삭제" style="width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;">
