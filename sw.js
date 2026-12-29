@@ -1,4 +1,4 @@
-const CACHE_NAME = "kleannara-union-v8-20261229";
+const CACHE_NAME = "kleannara-union-v9-20261229";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -26,10 +26,19 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  const reqUrl = event.request.url;
+  const isSameOrigin = reqUrl.startsWith(self.location.origin);
+  if (!isSameOrigin) return;
+  const isAppShell =
+    event.request.mode === "navigate" ||
+    /\.(html|js|css|json)(\?|$)/i.test(reqUrl);
+  const netReq = isAppShell
+    ? fetch(event.request, { cache: "no-store" })
+    : fetch(event.request);
   event.respondWith(
-    fetch(event.request)
+    netReq
       .then((res) => {
-        if (res && res.status === 200 && event.request.url.startsWith(self.location.origin)) {
+        if (res && res.status === 200) {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone)).catch(() => {});
         }
