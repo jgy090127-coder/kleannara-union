@@ -146,6 +146,30 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.brand-sync {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 1px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.brand-sync .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #9ca3af;
+  flex-shrink: 0;
+}
+.brand-sync.ok { color: #2e7d4f; }
+.brand-sync.ok .dot { background: #22c55e; }
+.brand-sync.sync .dot { background: #f59e0b; }
+.brand-sync.off .dot { background: #9ca3af; }
 .home-pill {
   display: inline-flex;
   align-items: center;
@@ -1041,6 +1065,7 @@ body.locked { overflow: hidden; }
     <img src="flag-hd.png" alt="깨끗한나라 노동조합 깃발" class="brand-flag" onclick="go('home')">
     <div class="brand-text" onclick="go('home')">
       <div class="brand-title">깨끗한나라 노동조합</div>
+      <div class="brand-sync" id="sync-chip" aria-live="polite"><span class="dot"></span><span id="sync-chip-text">기기 저장</span></div>
     </div>
     <div class="top-actions">
       <button class="home-pill" id="top-home-btn" onclick="go('home')" style="display:none;">홈으로</button>
@@ -2520,10 +2545,16 @@ function loadPrefix(prefix, defaults) {
   }
   return Array.from(map.values());
 }
-function saveItem(prefix, o) { localStorage.setItem(prefix + o.id, JSON.stringify(o)); }
+function saveItem(prefix, o) {
+  const k = prefix + o.id;
+  localStorage.setItem(k, JSON.stringify(o));
+  try { knSyncQueue(k); } catch (e) {}
+}
 function delItem(prefix, id, isSeed) {
-  if (isSeed) localStorage.setItem(prefix + id, "__DEL__");
-  else localStorage.removeItem(prefix + id);
+  const k = prefix + id;
+  if (isSeed || (typeof knSyncIsKey === "function" && knSyncIsKey(k))) localStorage.setItem(k, "__DEL__");
+  else localStorage.removeItem(k);
+  try { if (typeof knSyncQueue === "function") knSyncQueue(k); } catch (e) {}
 }
 function esc(s) { return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
 function uid(p) { return p + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2,5); }
@@ -3066,7 +3097,160 @@ function getCalEvents() {
 }
 function setCalEvents(list) {
   try { localStorage.setItem(CAL_KEY, JSON.stringify(list)); } catch (e) {}
+  try { knSyncQueue(CAL_KEY); } catch (e) {}
 }
+
+/* ==== Realtime sync (Supabase kn_kv) ==== */
+const KN_SYNC_URL = "https://fctofdnsaaiwispdquob.supabase.co";
+const KN_SYNC_KEY = "sb_publishable_pfPbE_jr-AvCzDazv7lXTQ_AJnRbOkV";
+const KN_SYNC_PREFIXES = ["kn7_m_", "kn7_n_", "kn7_f_", "kn7_a_", "kn7_p_"];
+const KN_SYNC_EXACT = ["kn7_cal_v1"];
+const KN_SYNC_OUTBOX = "kn7_sync_outbox";
+const KN_SYNC_LAST_TS = "kn7_sync_ts";
+const KN_SYNC_POLL_MS = 20000;
+const knSync = { flushing: false, pulling: false, retryTimer: null, lastError: "" };
+function knSyncIsKey(k) {
+  return KN_SYNC_EXACT.indexOf(k) !== -1 || KN_SYNC_PREFIXES.some(function (p) { return k.indexOf(p) === 0; });
+}
+function knSyncHeaders(extra) {
+  const h = { apikey: KN_SYNC_KEY };
+  if (extra) for (const k in extra) h[k] = extra[k];
+  return h;
+}
+function knSyncOutbox() {
+  try { const a = JSON.parse(localStorage.getItem(KN_SYNC_OUTBOX) || "[]"); return Array.isArray(a) ? a : []; }
+  catch (e) { return []; }
+}
+function knSyncSetOutbox(a) {
+  try { localStorage.setItem(KN_SYNC_OUTBOX, JSON.stringify(a)); } catch (e) {}
+}
+function knSyncChip(state, text) {
+  const chip = document.getElementById("sync-chip");
+  const t = document.getElementById("sync-chip-text");
+  if (!chip || !t) return;
+  chip.className = "brand-sync " + state;
+  t.textContent = text;
+}
+function knSyncQueue(key) {
+  if (!knSyncIsKey(key)) return;
+  const out = knSyncOutbox();
+  if (out.indexOf(key) === -1) out.push(key);
+  knSyncSetOutbox(out);
+  knSyncChip("sync", "동기화 중…");
+  clearTimeout(knSync.retryTimer); knSync.retryTimer = null;
+  knSyncFlush();
+}
+async function knSyncFlush() {
+  if (knSync.flushing) return;
+  const keys = knSyncOutbox();
+  if (!keys.length) return;
+  knSync.flushing = true;
+  clearTimeout(knSync.retryTimer); knSync.retryTimer = null;
+  let failed = false;
+  try {
+    const rows = [], sent = {};
+    for (const k of keys) {
+      const v = localStorage.getItem(k);
+      if (v === null) continue;
+      sent[k] = v;
+      rows.push({ key: k, value: v });
+    }
+    const dead = keys.filter(function (k) { return !(k in sent); });
+    if (dead.length) knSyncSetOutbox(knSyncOutbox().filter(function (k) { return dead.indexOf(k) === -1; }));
+    if (!rows.length) { knSyncChip("ok", "실시간 동기화됨"); return; }
+    const r = await fetch(KN_SYNC_URL + "/rest/v1/kn_kv?on_conflict=key", {
+      method: "POST",
+      headers: knSyncHeaders({ "Content-Type": "application/json", "Prefer": "resolution=merge-duplicates" }),
+      body: JSON.stringify(rows)
+    });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const rest = knSyncOutbox().filter(function (k) { return !(k in sent) || localStorage.getItem(k) !== sent[k]; });
+    knSyncSetOutbox(rest);
+    knSync.lastError = "";
+    knSyncChip(rest.length ? "sync" : "ok", rest.length ? "동기화 중…" : "실시간 동기화됨");
+  } catch (e) {
+    failed = true;
+    knSync.lastError = String((e && e.message) || e);
+    knSyncChip("off", "기기 저장 (연결 대기)");
+    knSync.retryTimer = setTimeout(knSyncFlush, 8000);
+  } finally {
+    knSync.flushing = false;
+    if (!failed && knSyncOutbox().length) setTimeout(knSyncFlush, 0);
+  }
+}
+async function knSyncPull() {
+  if (knSync.pulling) return;
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+  knSync.pulling = true;
+  try {
+    let lastTs = "";
+    try { lastTs = localStorage.getItem(KN_SYNC_LAST_TS) || ""; } catch (e) {}
+    let url = KN_SYNC_URL + "/rest/v1/kn_kv?select=key,value,updated_at&order=updated_at.asc";
+    if (lastTs) {
+      let since = lastTs;
+      const t = Date.parse(lastTs);
+      if (!isNaN(t)) since = new Date(t - 3000).toISOString();
+      url += "&updated_at=gte." + encodeURIComponent(since);
+    } else url += "&limit=5000";
+    const r = await fetch(url, { headers: knSyncHeaders(), cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const rows = await r.json();
+    const list = Array.isArray(rows) ? rows : [];
+    const out = knSyncOutbox();
+    const remote = new Set();
+    let maxTs = lastTs, changed = false;
+    for (const row of list) {
+      const k = row && row.key;
+      if (!k || !knSyncIsKey(k)) continue;
+      remote.add(k);
+      if (row.updated_at && row.updated_at > maxTs) maxTs = row.updated_at;
+      if (out.indexOf(k) !== -1) continue;
+      let cur = null;
+      try { cur = localStorage.getItem(k); } catch (e) {}
+      if (cur !== row.value) {
+        try { localStorage.setItem(k, row.value); changed = true; } catch (e) {}
+      }
+    }
+    if (!lastTs) {
+      const localOnly = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !knSyncIsKey(k) || remote.has(k) || out.indexOf(k) !== -1) continue;
+        localOnly.push(k);
+      }
+      if (localOnly.length) knSyncSetOutbox(knSyncOutbox().concat(localOnly));
+    }
+    if (maxTs) { try { localStorage.setItem(KN_SYNC_LAST_TS, maxTs); } catch (e) {} }
+    if (changed) { renderAll(); }
+    knSync.lastError = "";
+    if (knSyncOutbox().length) { knSyncChip("sync", "동기화 중…"); knSyncFlush(); }
+    else knSyncChip("ok", "실시간 동기화됨");
+  } catch (e) {
+    knSync.lastError = String((e && e.message) || e);
+    knSyncChip("off", "기기 저장 (오프라인)");
+  } finally {
+    knSync.pulling = false;
+  }
+}
+function knSyncStart() {
+  knSyncChip("sync", "동기화 확인 중…");
+  knSyncPull();
+  setInterval(function () {
+    if (document.visibilityState === "hidden") return;
+    knSyncPull();
+    if (knSyncOutbox().length) knSyncFlush();
+  }, KN_SYNC_POLL_MS);
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") {
+      knSyncPull();
+      if (knSyncOutbox().length) knSyncFlush();
+    }
+  });
+  window.addEventListener("focus", function () { knSyncPull(); });
+  window.addEventListener("online", function () { knSyncPull(); knSyncFlush(); });
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", knSyncStart);
+else knSyncStart();
 function shiftCalMonth(delta) {
   calMonth += delta;
   if (calMonth < 0) { calMonth = 11; calYear--; }
